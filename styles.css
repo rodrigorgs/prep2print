@@ -677,6 +677,19 @@ input {
   display: none;
 }
 
+.registration-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 0 12px;
+}
+
+.registration-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .generated-sheets-grid {
   display: grid;
   gap: 18px;

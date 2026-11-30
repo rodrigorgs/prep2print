@@ -32,6 +32,9 @@ currentStep: sheets
 confirmedAssets: true
 confirmedImages: true
 confirmedCards: false
+registrationMarks:
+  front: true
+  back: false
 templates: []
 assets: []
 images: []
@@ -51,6 +54,7 @@ sheets:
 - `confirmedAssets`: Whether the asset configuration step had been confirmed.
 - `confirmedImages`: Whether the image review step had been confirmed.
 - `confirmedCards`: Reserved by the current app state. It is exported and imported, but card editing currently remains available without a separate confirmation step.
+- `registrationMarks`: Boolean `front` and `back` settings for the generated sheet preview and PDF. New projects default to front only. When importing an older project, omitted settings leave the marks enabled.
 - `templates`: Uploaded SVG print templates.
 - `assets`: Uploaded image asset files.
 - `images`: Individual reviewed images derived from assets.
@@ -60,6 +64,8 @@ sheets:
 ## Templates
 
 Each item in `templates` represents one uploaded SVG print template.
+
+To make registration marks independently switchable on each side, put them (including their backgrounds) in an SVG group with `id="registration-marks"` or `inkscape:label="markers"`, as in `examples/standard.svg`. Enabled marks keep their original position and orientation on the back even though the card layout is mirrored.
 
 ```yaml
 templates:

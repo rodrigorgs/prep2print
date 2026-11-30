@@ -16,6 +16,7 @@ const state = {
   generatedSheetPreviewUrls: [],
   generationWarnings: [],
   generationRequestId: 0,
+  registrationMarks: { front: true, back: false },
   confirmedAssets: false,
   confirmedImages: false,
   confirmedCards: false,
@@ -85,6 +86,8 @@ const elements = {
   generatedSheetsWarnings: document.querySelector("#generatedSheetsWarnings"),
   generatedSheetsGrid: document.querySelector("#generatedSheetsGrid"),
   exportPdfButton: document.querySelector("#exportPdfButton"),
+  frontRegistrationMarks: document.querySelector("#frontRegistrationMarks"),
+  backRegistrationMarks: document.querySelector("#backRegistrationMarks"),
   autocompleteMenu: document.querySelector("#autocompleteMenu"),
   importYamlButton: document.querySelector("#importYamlButton"),
   importYamlInput: document.querySelector("#importYamlInput"),
@@ -971,6 +974,7 @@ function mirrorBackSheet(svg, documentSvg, imageNodes) {
   if (group.childNodes.length) {
     svg.append(group);
   }
+  return group;
 }
 
 function getSvgMirrorMetrics(svg) {
@@ -1028,13 +1032,16 @@ async function renderGeneratedSheets() {
   }
 
   const requestId = ++state.generationRequestId;
+  state.generatedSheets = [];
+  elements.frontRegistrationMarks.checked = state.registrationMarks.front;
+  elements.backRegistrationMarks.checked = state.registrationMarks.back;
   elements.generatedSheetsMeta.textContent = "Building printable sheets...";
   elements.generatedSheetsGrid.innerHTML = '<div class="empty-preview">Building sheets...</div>';
   elements.generatedSheetsWarnings.hidden = true;
   elements.exportPdfButton.disabled = true;
 
   try {
-    const result = await generatePrintSheets();
+    const result = await generatePrintSheets({ ...state.registrationMarks });
     if (requestId !== state.generationRequestId || state.currentStep !== "sheets") {
       return;
     }
@@ -1136,7 +1143,7 @@ function renderGeneratedSheetCard(sheet, index, pageUrls) {
   `;
 }
 
-async function generatePrintSheets() {
+async function generatePrintSheets(registrationMarks) {
   const warnings = [];
   const warningSet = new Set();
   const workingSheets = [];
@@ -1182,8 +1189,8 @@ async function generatePrintSheets() {
 
   const generatedSheets = [];
   for (const workingSheet of workingSheets) {
-    const frontSvg = await buildGeneratedSheetSvg(workingSheet, "front", addWarning);
-    const backSvg = await buildGeneratedSheetSvg(workingSheet, "back", addWarning);
+    const frontSvg = await buildGeneratedSheetSvg(workingSheet, "front", addWarning, registrationMarks.front);
+    const backSvg = await buildGeneratedSheetSvg(workingSheet, "back", addWarning, registrationMarks.back);
     generatedSheets.push({
       id: workingSheet.id,
       templateAlias: workingSheet.template.alias,
@@ -1251,7 +1258,7 @@ function getTemplateSlots(template) {
   return slots;
 }
 
-async function buildGeneratedSheetSvg(workingSheet, side, addWarning) {
+async function buildGeneratedSheetSvg(workingSheet, side, addWarning, showRegistrationMarks) {
   const parser = new DOMParser();
   const documentSvg = parser.parseFromString(workingSheet.template.svgText, "image/svg+xml");
   const svg = documentSvg.querySelector("svg");
@@ -1296,11 +1303,48 @@ async function buildGeneratedSheetSvg(workingSheet, side, addWarning) {
     replacedNodes.push(imageNode);
   }
 
-  if (side === "back") {
-    mirrorBackSheet(svg, documentSvg, replacedNodes);
+  const mirrorWrapper = side === "back" ? mirrorBackSheet(svg, documentSvg, replacedNodes) : null;
+
+  const marks = Array.from(svg.querySelectorAll("g")).filter((group) =>
+    group.id === "registration-marks" ||
+    group.getAttributeNS("http://www.inkscape.org/namespaces/inkscape", "label") === "markers",
+  );
+  for (const group of marks) {
+    if (!showRegistrationMarks) {
+      group.remove();
+    } else if (side === "back") {
+      keepRegistrationMarksUnmirrored(group, svg, mirrorWrapper);
+    }
   }
 
   return new XMLSerializer().serializeToString(svg);
+}
+
+function keepRegistrationMarksUnmirrored(group, svg, mirrorWrapper) {
+  if (!mirrorWrapper?.contains(group)) {
+    return;
+  }
+
+  // Convert the page reflection to the coordinate system of the marks' parent.
+  let parentMatrix = new DOMMatrix();
+  for (let parent = group.parentElement; parent !== mirrorWrapper; parent = parent.parentElement) {
+    const transforms = parent.transform?.baseVal;
+    if (transforms) {
+      for (let i = transforms.numberOfItems - 1; i >= 0; i -= 1) {
+        parentMatrix = new DOMMatrix([
+          transforms.getItem(i).matrix.a, transforms.getItem(i).matrix.b,
+          transforms.getItem(i).matrix.c, transforms.getItem(i).matrix.d,
+          transforms.getItem(i).matrix.e, transforms.getItem(i).matrix.f,
+        ]).multiply(parentMatrix);
+      }
+    }
+  }
+  const reflection = new DOMMatrix([-1, 0, 0, 1, getSvgMirrorMetrics(svg).mirrorEdge, 0]);
+  const correction = parentMatrix.inverse().multiply(reflection).multiply(parentMatrix);
+  const wrapper = svg.ownerDocument.createElementNS(svg.namespaceURI, "g");
+  wrapper.setAttribute("transform", correction.toString());
+  group.before(wrapper);
+  wrapper.append(group);
 }
 
 function hideGeneratedSheetPrintGuides(documentSvg) {
@@ -2466,6 +2510,7 @@ function exportYaml() {
     confirmedAssets: state.confirmedAssets,
     confirmedImages: state.confirmedImages,
     confirmedCards: state.confirmedCards,
+    registrationMarks: state.registrationMarks,
     templates: state.templates.map((template) => ({
       alias: template.alias,
       fileName: template.fileName,
@@ -2538,6 +2583,10 @@ async function importProject(project) {
   state.confirmedAssets = Boolean(project.confirmedAssets);
   state.confirmedImages = Boolean(project.confirmedImages);
   state.confirmedCards = Boolean(project.confirmedCards);
+  state.registrationMarks = {
+    front: project.registrationMarks?.front !== false,
+    back: project.registrationMarks?.back !== false,
+  };
 
   state.templates = (project.templates || []).map((template) =>
     restoreTemplate(template),
@@ -3085,6 +3134,12 @@ document.addEventListener("mouseup", endCardPreviewPan);
 elements.importYamlButton.addEventListener("click", () => elements.importYamlInput.click());
 elements.importYamlInput.addEventListener("change", handleYamlImport);
 elements.exportPdfButton.addEventListener("click", exportGeneratedSheetsPdf);
+for (const side of ["front", "back"]) {
+  elements[`${side}RegistrationMarks`].addEventListener("change", (event) => {
+    state.registrationMarks[side] = event.target.checked;
+    renderGeneratedSheets();
+  });
+}
 elements.exportYamlButton.addEventListener("click", exportYaml);
 document.addEventListener("mouseup", endSelection);
 document.addEventListener("copy", copySelection);
